@@ -356,3 +356,56 @@ def test_pdf_with_a_page_whose_text_fails_is_unknown(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pypdf.PageObject, "extract_text", boom)
     assert _check(pdf, {"grounding_sources": [str(TRANSCRIPT)]}).status == CheckStatus.UNKNOWN
+
+
+def test_csv_line_numbers_are_the_file_lines(tmp_path):
+    doc = _write(tmp_path, "doses.csv", '''drug,dose,note
+warfarin,5 mg,ok
+
+"warfarin","5 mg","first line
+then 7.5 mg"
+warfarin,8.5 mg,ok
+''')
+    source = _write(tmp_path, "source.txt", "warfarin 5 mg")
+    check = _check(doc, {"grounding_sources": [str(source)]})
+    assert [(u["text"], u["lines"]) for u in check.evidence["unsupported"]] == [("7.5 mg", [5]), ("8.5 mg", [6])]
+
+
+def test_docx_tables_nested_in_cells_are_read(tmp_path):
+    docx = pytest.importorskip("docx")
+    d = docx.Document()
+    cell = d.add_table(rows=1, cols=1).cell(0, 0)
+    inner = cell.add_table(rows=1, cols=1).cell(0, 0)
+    inner.text = "Give 7.5 mg"
+    inner.add_table(rows=1, cols=1).cell(0, 0).text = "Give 8.5 mg"
+    path = tmp_path / "nested.docx"
+    d.save(str(path))
+    check = _check(path, {"grounding_sources": [str(TRANSCRIPT)]})
+    assert [u["text"] for u in check.evidence["unsupported"]] == ["7.5 mg", "8.5 mg"]
+
+
+@pytest.mark.parametrize("hidden", [
+    "<!-- draft said 7.5 mg -->",
+    "<!--\ndraft said\n\n7.5 mg\n-->",
+    "Take it daily <!-- not 7.5 mg --> with water.",
+])
+def test_markdown_html_comments_are_not_claims_and_keep_line_numbers(tmp_path, hidden):
+    doc = _write(tmp_path, "doc.md", f"# Notes\n\n{hidden}\n- Give 8.5 mg.\n")
+    check = _check(doc, {"grounding_sources": [str(TRANSCRIPT)]})
+    line = doc.read_text(encoding="utf-8").splitlines().index("- Give 8.5 mg.") + 1
+    assert check.evidence["unsupported"] == [{"kind": "number", "text": "8.5 mg", "lines": [line]}]
+
+
+@pytest.mark.parametrize("shown", [
+    "```\n<!-- 7.5 mg -->\n```",
+    "~~~\n<!-- 7.5 mg -->",
+    "`<!-- 7.5 mg -->`",
+    "A comment opens with `<!--`. Give 7.5 mg. It closes with `-->`.",
+    "\\<!-- 7.5 mg -->",
+    "Type <!-- to open.\n\nGive 7.5 mg.\n\nType --> to close.",
+    "<!-- never closed\n\nGive 7.5 mg.",
+])
+def test_markdown_text_that_only_looks_like_a_comment_is_still_checked(tmp_path, shown):
+    doc = _write(tmp_path, "doc.md", f"# Notes\n\n- item\n\n{shown}\n")
+    check = _check(doc, {"grounding_sources": [str(TRANSCRIPT)]})
+    assert [u["text"] for u in check.evidence["unsupported"]] == ["7.5 mg"]

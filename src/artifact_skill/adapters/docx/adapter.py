@@ -85,6 +85,18 @@ def _require_docx():
     return docx
 
 
+def _table_text(table: Any) -> list[str]:
+    """The paragraph text of every cell, tables nested inside a cell
+    included."""
+    parts: list[str] = []
+    for row in table.rows:
+        for cell in row.cells:
+            parts.extend(p.text for p in cell.paragraphs)
+            for nested in cell.tables:
+                parts.extend(_table_text(nested))
+    return parts
+
+
 class DocxAdapter(ArtifactAdapter):
     id = "docx"
     artifact_type = ArtifactType.DOCX
@@ -207,9 +219,7 @@ class DocxAdapter(ArtifactAdapter):
         # header/footer produced an empty leftover_markers list.
         text_parts = [p.text for p in document.paragraphs]
         for table in document.tables:
-            for row in table.rows:
-                for cell in row.cells:
-                    text_parts.extend(p.text for p in cell.paragraphs)
+            text_parts.extend(_table_text(table))
         for section in document.sections:
             text_parts.extend(p.text for p in section.header.paragraphs)
             text_parts.extend(p.text for p in section.footer.paragraphs)
