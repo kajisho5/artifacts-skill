@@ -103,7 +103,10 @@ PDF, PPTX, DOCX, XLSX, HTML, SVG, CSV and Markdown set
 `InspectionReport.text` to the document's readable text: the text they
 collect for the leftover-placeholder scan, plus grouped PPTX shapes, SVG
 `tspan` tails and every XLSX cell value (numbers and cached formula
-results included, one line per row). It is not part of `inspect`'s JSON
+results included, one line per row). CSV text has one record per line, at
+the record's own line in the file. Markdown text leaves out HTML comments
+(blanked, so line numbers do not move), which the leftover-placeholder
+scan still reads. It is not part of `inspect`'s JSON
 output. When the text would be incomplete (a PDF page whose text cannot
 be extracted, an XLSX formula with no cached result) it is `None`, so the
 check reports `UNKNOWN` instead of comparing part of the document. The

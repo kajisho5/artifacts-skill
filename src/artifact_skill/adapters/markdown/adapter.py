@@ -44,6 +44,21 @@ from artifact_skill.security.paths import check_input_size
 _ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.*))?$", re.MULTILINE)
 _FENCE_LINE = re.compile(r"^ {0,3}(```|~~~)", re.MULTILINE)
 _FENCED_BLOCK = re.compile(r"^ {0,3}(```|~~~).*?\n.*?^ {0,3}\1", re.MULTILINE | re.DOTALL)
+# HTML comments, plus the constructs in which "<!--" is visible text instead
+# (a backslash escape, a fenced block, a code span): the alternatives are
+# tried left to right through the text, so a "<!--" inside one of those is
+# consumed with it. Only a comment that starts its line may contain a blank
+# line; elsewhere the paragraph ends there and the "<!--" is shown.
+_COMMENT_OR_CODE = re.compile(
+    r"""
+    \\.
+    | ^[ \t>]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,}).*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*$|\Z)
+    | (?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)
+    | ^[ \t>]*(?P<block_comment><!--(?:-?>|.*?-->))
+    | (?P<inline_comment><!--(?:-?>|(?:(?!\n[ \t]*\n).)*?-->))
+    """,
+    re.MULTILINE | re.DOTALL | re.VERBOSE,
+)
 _LINK_OR_IMAGE = re.compile(r"(!?)\[([^\]\n]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 
@@ -66,6 +81,19 @@ def _strip_fenced_code(text: str) -> str:
     todo app is not an unreviewed generation artifact, the same reasoning
     the HTML adapter applies to <script>/<style> content."""
     return _FENCED_BLOCK.sub("", text)
+
+
+def _blank_html_comments(text: str) -> str:
+    """`text` with every closed HTML comment replaced by spaces, line breaks
+    kept so line numbers do not move. A reader never sees a comment, so what
+    it says is not a claim, a credit or an entry of the document."""
+
+    def blank(m: re.Match[str]) -> str:
+        if m.group("block_comment") is None and m.group("inline_comment") is None:
+            return m.group(0)
+        return re.sub(r"\S", " ", m.group(0))
+
+    return _COMMENT_OR_CODE.sub(blank, text)
 
 
 class MarkdownAdapter(ArtifactAdapter):
@@ -180,7 +208,7 @@ class MarkdownAdapter(ArtifactAdapter):
             "size_bytes": ref.size_bytes,
             "leftover_markers": find_leftover_markers(_strip_fenced_code(text)),
         }
-        return InspectionReport(artifact=ref, details=details, warnings=warnings, text=text)
+        return InspectionReport(artifact=ref, details=details, warnings=warnings, text=_blank_html_comments(text))
 
     # ---- plan / execute -----------------------------------------------
 

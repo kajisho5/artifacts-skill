@@ -45,7 +45,8 @@ def _sniff_dialect(sample: str) -> Any:
         return csv.get_dialect("excel")
 
 
-def _read_rows(path: Path) -> tuple[list[list[str]], Any]:
+def _read_records(path: Path) -> tuple[list[list[str]], Any]:
+    """Every record in the file, a blank line as an empty list."""
     # utf-8-sig strips a leading BOM if present (common from Excel/Windows
     # export tools) - self-audit finding: plain "utf-8" left it glued onto
     # the header's first cell (e.g. "name" became "﻿name"), silently
@@ -54,8 +55,20 @@ def _read_rows(path: Path) -> tuple[list[list[str]], Any]:
     text = path.read_text(encoding="utf-8-sig", errors="strict")
     sample = "\n".join(text.splitlines()[:50])
     dialect = _sniff_dialect(sample)
-    rows = [row for row in csv.reader(io.StringIO(text), dialect) if row]
-    return rows, dialect
+    return list(csv.reader(io.StringIO(text), dialect)), dialect
+
+
+def _read_rows(path: Path) -> tuple[list[list[str]], Any]:
+    records, dialect = _read_records(path)
+    return [row for row in records if row], dialect
+
+
+def _document_text(records: list[list[str]]) -> str:
+    """The text InspectionReport.text carries: one record per line, its
+    cells joined by a space (as the XLSX adapter does). A blank record stays
+    a blank line and a line break inside a quoted cell stays a line break,
+    so line N here is line N of the file."""
+    return "\n".join(" ".join(record) for record in records)
 
 
 class CsvAdapter(ArtifactAdapter):
@@ -116,7 +129,7 @@ class CsvAdapter(ArtifactAdapter):
     def inspect(self, ref: ArtifactRef) -> InspectionReport:
         check_input_size(ref.path)
         try:
-            rows, dialect = _read_rows(ref.path)
+            records, dialect = _read_records(ref.path)
         except UnicodeDecodeError as exc:
             raise ArtifactInputError(
                 code="ARTIFACT_CSV_UNREADABLE",
@@ -125,10 +138,11 @@ class CsvAdapter(ArtifactAdapter):
                 evidence={"path": str(ref.path)},
             ) from exc
 
+        rows = [record for record in records if record]
         header = rows[0] if rows else []
         column_count = len(header)
         ragged_rows = [i for i, r in enumerate(rows) if len(r) != column_count]
-        flat_text = "\n".join(cell for row in rows for cell in row)
+        text = _document_text(records)
 
         details = {
             "row_count": len(rows),
@@ -138,9 +152,9 @@ class CsvAdapter(ArtifactAdapter):
             "ragged_row_indices": ragged_rows[:20],  # capped — a signal, not a full dump
             "ragged_row_count": len(ragged_rows),
             "size_bytes": ref.size_bytes,
-            "leftover_markers": find_leftover_markers(flat_text),
+            "leftover_markers": find_leftover_markers(text),
         }
-        return InspectionReport(artifact=ref, details=details, text=flat_text)
+        return InspectionReport(artifact=ref, details=details, text=text)
 
     # ---- plan / execute -----------------------------------------------
 

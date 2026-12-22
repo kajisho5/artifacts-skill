@@ -298,12 +298,12 @@ def load_source(value: Any) -> list[dict[str, str]]:
 
 def document_lines(adapter: ArtifactAdapter, ref: ArtifactRef) -> tuple[list[tuple[int, str]], bool] | None:
     """The document's non-blank lines, each with its 1-based line number.
-    A CSV's InspectionReport text has one cell per line; here each CSV row
-    is one line, its cells joined by " | ", so a row's name and time stay
-    on the same line. Blank lines are left out so that "the lines around
-    the name" means the neighbouring entries' text, not empty lines. The
-    flag is True when each line is one whole entry (a CSV row), so nothing
-    is looked for on the lines around it."""
+    Each CSV row is one line here, line breaks inside a cell included, its
+    cells joined by " | ", so a row's name and time stay on the same line
+    and one cell can be told from the next. Blank lines are left out so that
+    "the lines around the name" means the neighbouring entries' text, not
+    empty lines. The flag is True when each line is one whole entry (a CSV
+    row), so nothing is looked for on the lines around it."""
     from artifact_skill.core.artifact import ArtifactType
 
     raw: list[str]
